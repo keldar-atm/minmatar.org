@@ -38,6 +38,7 @@ Other entry points: the [root README](../README.md) (local setup, quickstart), [
 | [campaigns/timeline.md](campaigns/timeline.md) | current | The Overview's timeline of phases and the first-visit notice, set in Settings › Basics |
 | [architecture/monitoring.md](architecture/monitoring.md) | current | Website error monitoring: the browser Sentry tunnel (`/api/relay`), what the SDK filters and why, the opaque user id |
 | [architecture/deploys.md](architecture/deploys.md) | current | Production deploys without downtime: `docker rollout`, the Traefik `edge` proxy, healthchecks, migration rules |
+| [architecture/discord-subscriptions-plan.md](architecture/discord-subscriptions-plan.md) | current | Plan for #3556: Discord channel registrations, one router, one board per channel (not built yet) |
 | [architecture/nav-click-latency-plan.md](architecture/nav-click-latency-plan.md) | current | Faster nav clicks: gates cache, parallel backend calls, Campaigns and Fleets skeletons, and what was measured |
 | [market-pricing.md](market-pricing.md) | current | Which market price source to use where |
 | [freight/pricing.md](freight/pricing.md) | current | Freight quotes: freeform formula, core routes, system bank, blocked stations, discount codes, PushX check |
