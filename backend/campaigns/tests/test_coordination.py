@@ -61,6 +61,13 @@ class CoordinationTestCase(TestCase):
         self.discord = patcher.start().return_value
         self.discord.get_guild_channels.side_effect = _channels
         self.addCleanup(patcher.stop)
+        # Whether the bot can post there: test_subscription_registration.
+        post_check = patch(
+            "discord.subscriptions.permissions.post_problem",
+            return_value=None,
+        )
+        post_check.start()
+        self.addCleanup(post_check.stop)
 
     def _put(self, user, body):
         return self.client.put(

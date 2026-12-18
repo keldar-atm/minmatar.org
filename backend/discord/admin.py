@@ -1,10 +1,19 @@
+from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 
 from eveonline.helpers.characters import user_primary_character
 
 from .forms import DiscordChannelAdminForm
 from .guilds import sync_discord_guilds
-from .models import DiscordChannel, DiscordGuild, DiscordUser, DiscordRole
+from .models import (
+    DiscordChannel,
+    DiscordChannelSubscription,
+    DiscordGuild,
+    DiscordRole,
+    DiscordUser,
+)
+from .subscriptions import boards
 
 
 @admin.register(DiscordUser)
@@ -146,3 +155,74 @@ class DiscordChannelAdmin(admin.ModelAdmin):
                 request,
                 "No active Discord guilds are synced yet. Run “Sync guilds from Discord”.",
             )
+
+
+class AllianceSubscriptionForm(forms.ModelForm):
+    """The alliance's own schedule and ping channels."""
+
+    purpose = forms.ChoiceField(
+        choices=[
+            (purpose.value, purpose.label)
+            for purpose in (
+                DiscordChannelSubscription.Purpose.SCHEDULE,
+                DiscordChannelSubscription.Purpose.FLEET_PINGS,
+            )
+        ]
+    )
+
+    class Meta:
+        model = DiscordChannelSubscription
+        fields = ("channel", "purpose", "campaign", "tribe_group")
+
+    def clean_channel(self):
+        channel = self.cleaned_data["channel"]
+        if channel.guild.guild_id != int(settings.DISCORD_GUILD_ID or 0):
+            raise forms.ValidationError(
+                "Only channels on the alliance server."
+            )
+        return channel
+
+    def clean(self):
+        cleaned = super().clean()
+        self.instance.owner = DiscordChannelSubscription.Owner.ALLIANCE
+        return cleaned
+
+
+@admin.register(DiscordChannelSubscription)
+class DiscordChannelSubscriptionAdmin(admin.ModelAdmin):
+    """Alliance registrations only; corporations and campaigns manage
+    theirs on the site."""
+
+    form = AllianceSubscriptionForm
+    list_display = (
+        "channel",
+        "purpose",
+        "campaign",
+        "tribe_group",
+        "registered_by",
+        "last_posted_at",
+        "last_error",
+    )
+    list_filter = ("purpose",)
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .filter(owner=DiscordChannelSubscription.Owner.ALLIANCE)
+        )
+
+    def save_model(self, request, obj, form, change):
+        obj.owner = DiscordChannelSubscription.Owner.ALLIANCE
+        obj.registered_by = obj.registered_by or request.user
+        super().save_model(request, obj, form, change)
+        boards.queue_boards((obj.purpose,))
+
+    def delete_model(self, request, obj):
+        purpose = obj.purpose
+        super().delete_model(request, obj)
+        boards.queue_boards((purpose,))
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        boards.queue_boards(boards.BOARD_PURPOSES)

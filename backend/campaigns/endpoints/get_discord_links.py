@@ -8,7 +8,10 @@ from app.errors import ErrorResponse
 from authentication import AuthBearer
 from campaigns.endpoints import schemas
 from campaigns.endpoints.base import router
-from campaigns.endpoints.discord_link_helpers import links_own_server
+from campaigns.endpoints.discord_link_helpers import (
+    _may_edit,
+    links_own_server,
+)
 from campaigns.models import Campaign
 from campaigns.services import coordination, disclosure
 
@@ -30,5 +33,5 @@ def list_links(request, slug: str):
     if not disclosure.is_manager(request.user, campaign):
         if not links_own_server(request.user, campaign):
             return 403, {"detail": "Not authorised"}
-        links = links.filter(linked_by=request.user)
+        links = [link for link in links if _may_edit(request.user, link)]
     return [coordination.link_out(link) for link in links]

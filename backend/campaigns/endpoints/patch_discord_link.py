@@ -10,7 +10,9 @@ from campaigns.endpoints import schemas
 from campaigns.endpoints.base import router
 from campaigns.endpoints.discord_link_helpers import _may_edit, _snowflake
 from campaigns.models import CampaignDiscordLink
-from campaigns.services import coordination, discord_posts
+from campaigns.services import coordination, disclosure, discord_posts
+from campaigns.services.discord_mirror import mirror_campaign
+from discord.subscriptions import permissions
 
 
 @router.patch(
@@ -52,7 +54,18 @@ def update_link(
         if any(cid and cid not in known for cid in channel_ids.values()):
             return 400, {"detail": "That channel is not in the server."}
     for slot, channel_id in channel_ids.items():
+        if channel_id and channel_id != getattr(link, f"{slot}_channel_id"):
+            problem = permissions.post_problem(link.guild_id, channel_id)
+            if problem:
+                return 400, {"detail": problem}
+    for slot, channel_id in channel_ids.items():
         setattr(link, f"{slot}_channel_id", channel_id)
-    link.save(update_fields=[f"{slot}_channel_id" for slot in channel_ids])
+    fields = [f"{slot}_channel_id" for slot in channel_ids]
+    if not disclosure.is_manager(request.user, link.campaign):
+        # The linker, or whoever takes over from one who lost access.
+        link.linked_by = request.user
+        fields.append("linked_by")
+    link.save(update_fields=fields)
+    mirror_campaign(link.campaign)
     discord_posts.queue_all_board_refreshes(link.campaign_id)
     return coordination.link_out(link)

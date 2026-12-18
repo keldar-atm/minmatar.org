@@ -36,11 +36,20 @@ def _runs(fleet, corporation) -> bool:
     return bool(main and main.corporation_id == corporation.corporation_id)
 
 
+def _on_own_server(registration) -> bool:
+    """A corporation that moved or unlinked its server gets nothing on the
+    old one."""
+    corporation = registration.corporation
+    return bool(corporation) and (
+        corporation.discord_guild_id == registration.channel.guild_id
+    )
+
+
 def _corporation_gets(registration, fleet) -> bool:
     """An alliance corporation gets what the alliance gets, an associate one
     only the tribe groups it follows, any other nothing."""
     corporation = registration.corporation
-    if corporation is None:
+    if not _on_own_server(registration):
         return False
     if registration.own_fleets_only and not _runs(fleet, corporation):
         return False
@@ -98,7 +107,7 @@ class FleetProvider:
             return True
         if owner == Subscription.Owner.CORPORATION:
             corporation = registration.corporation
-            return bool(corporation) and corporation.type in (
+            return _on_own_server(registration) and corporation.type in (
                 "alliance",
                 "associate",
             )

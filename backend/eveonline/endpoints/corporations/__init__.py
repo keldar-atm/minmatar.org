@@ -13,6 +13,8 @@ from eveonline.endpoints.corporations import (
     delete_corporation_discord_bot,
     delete_corporation_fleet_follow,
     get_corporation_discord,
+    get_corporation_discord_subscriptions,
+    put_corporation_discord_subscription,
     get_corporation_fleet_follows,
     get_corporation_page_text,
     get_corporation_discord_bot_callback,
@@ -119,6 +121,8 @@ for endpoint in (
     get_corporation_fleet_follows,
     put_corporation_fleet_follow,
     delete_corporation_fleet_follow,
+    get_corporation_discord_subscriptions,
+    put_corporation_discord_subscription,
 ):
     view = getattr(endpoint, endpoint.__name__.rsplit(".", 1)[-1])
     getattr(discord_router, endpoint.METHOD)(

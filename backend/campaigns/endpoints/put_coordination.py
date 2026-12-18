@@ -14,6 +14,8 @@ from campaigns.endpoints.base import router
 from campaigns.endpoints.manage import _can_manage, _denied
 from campaigns.models import Campaign
 from campaigns.services import coordination, discord_posts
+from campaigns.services.discord_mirror import mirror_campaign
+from discord.subscriptions import permissions
 
 
 def _snowflake(value: str | None) -> int | None:
@@ -60,6 +62,14 @@ def put_coordination(
         if any(cid and cid not in known for cid in channel_ids.values()):
             return 400, {"detail": "That channel is not in the server."}
 
+    moved = server_id != coordination.guild_id(campaign)
+    for slot, channel_id in channel_ids.items():
+        old = getattr(campaign, f"coordination_{slot}_channel_id")
+        if channel_id and (moved or channel_id != old):
+            problem = permissions.post_problem(server_id, channel_id)
+            if problem:
+                return 400, {"detail": problem}
+
     ours = int(settings.DISCORD_GUILD_ID or 0)
     campaign.coordination_guild_id = None if server_id == ours else server_id
     for slot, channel_id in channel_ids.items():
@@ -68,5 +78,6 @@ def put_coordination(
         update_fields=["coordination_guild_id"]
         + [f"coordination_{slot}_channel_id" for slot in channel_ids]
     )
+    mirror_campaign(campaign, request.user)
     discord_posts.queue_all_board_refreshes(campaign.id)
     return coordination.coordination_out(campaign)

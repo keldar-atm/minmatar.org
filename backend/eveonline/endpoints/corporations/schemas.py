@@ -861,3 +861,36 @@ class AffiliationImpact(Schema):
     trials_starting: int
     trials_ending: int
     leave_ending: int
+
+
+class CorporationSubscriptionChannel(Schema):
+    id: str
+    name: str
+
+
+class CorporationSubscription(Schema):
+    purpose: str
+    channel_id: str
+    channel_name: str
+    own_fleets_only: bool
+    pause_on_exposure: bool
+    registered_by: str
+    last_posted_at: Optional[datetime] = None
+    last_error: str
+    paused: bool
+    paused_reason: str
+    # Viewers of the channel who aren't alliance members.
+    exposed: List[str]
+
+
+class CorporationSubscriptions(Schema):
+    bot_ready: bool
+    eligible: bool
+    channels: List[CorporationSubscriptionChannel]
+    subscriptions: List[CorporationSubscription]
+
+
+class CorporationSubscriptionUpdate(Schema):
+    channel_id: Optional[str] = None
+    own_fleets_only: bool = False
+    pause_on_exposure: bool = False

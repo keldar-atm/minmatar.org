@@ -35,10 +35,18 @@ def _may_link(user, campaign: Campaign, purpose: str) -> bool:
 
 
 def _may_edit(user, link: CampaignDiscordLink) -> bool:
+    """A manager, the linker, or anyone else who may link once the linker
+    no longer can."""
+    # pylint: disable-next=import-outside-toplevel
+    from campaigns import subscription_provider
+
     if disclosure.is_manager(user, link.campaign):
         return True
-    return link.linked_by_id == user.id and links_own_server(
-        user, link.campaign
+    if not links_own_server(user, link.campaign):
+        return False
+    return (
+        link.linked_by_id == user.id
+        or not subscription_provider.link_active(link)
     )
 
 
