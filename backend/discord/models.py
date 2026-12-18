@@ -486,3 +486,155 @@ class DiscordChannel(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.get_channel_type_display()})"
+
+
+class DiscordChannelSubscription(models.Model):
+    """A channel registered for a purpose (docs/discord/subscriptions.md).
+
+    The owner sets the most the channel may ever receive; it is checked when
+    something is sent, never stored.
+    """
+
+    class Purpose(models.TextChoices):
+        SCHEDULE = "schedule", "Fleet schedule"
+        FLEET_PINGS = "fleet_pings", "Fleet pings"
+        TIMERBOARD = "timerboard", "Timerboard"
+        INTEL = "intel", "Intel"
+
+    class Owner(models.TextChoices):
+        ALLIANCE = "alliance", "Alliance"
+        CORPORATION = "corporation", "Corporation"
+        COORDINATION = "campaign_coordination", "Campaign coordination"
+        ALLY = "campaign_ally", "Campaign ally"
+
+    channel = models.ForeignKey(
+        DiscordChannel,
+        on_delete=models.CASCADE,
+        related_name="subscriptions",
+    )
+    purpose = models.CharField(max_length=16, choices=Purpose.choices)
+    owner = models.CharField(max_length=32, choices=Owner.choices)
+    corporation = models.ForeignKey(
+        "eveonline.EveCorporation",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="discord_subscriptions",
+    )
+    campaign = models.ForeignKey(
+        "campaigns.Campaign",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="discord_subscriptions",
+        help_text="The owning campaign, or narrows to one campaign.",
+    )
+    campaign_link = models.ForeignKey(
+        "campaigns.CampaignDiscordLink",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="subscriptions",
+    )
+    tribe_group = models.ForeignKey(
+        "tribes.TribeGroup",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="discord_subscriptions",
+        help_text="Narrows to one tribe group's fleets.",
+    )
+    own_fleets_only = models.BooleanField(default=False)
+    pause_on_exposure = models.BooleanField(default=False)
+    registered_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_posted_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True, default="")
+    paused_at = models.DateTimeField(null=True, blank=True)
+    paused_reason = models.CharField(max_length=255, blank=True, default="")
+    # One row per channel, purpose, owner and target. MySQL allows repeated
+    # NULLs in a unique index, so the target is spelled out here.
+    key = models.CharField(max_length=191, unique=True, editable=False)
+
+    def build_key(self) -> str:
+        parts = (
+            self.channel_id,
+            self.purpose,
+            self.owner,
+            self.corporation_id,
+            self.campaign_id,
+            self.campaign_link_id,
+            self.tribe_group_id,
+        )
+        return ":".join("" if part is None else str(part) for part in parts)
+
+    def save(self, *args, **kwargs):
+        self.key = self.build_key()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.get_owner_display()} {self.purpose} {self.channel}"
+
+
+class DiscordBoard(models.Model):
+    """The one message a channel keeps edited for a purpose."""
+
+    channel_id = models.BigIntegerField()
+    purpose = models.CharField(
+        max_length=16, choices=DiscordChannelSubscription.Purpose.choices
+    )
+    message_id = models.BigIntegerField(null=True, blank=True)
+    # Hash of the last content sent, so an unchanged board is not edited.
+    content_hash = models.CharField(max_length=64, blank=True, default="")
+    # Messages of boards merged into this one, deleted on the next refresh.
+    extra_message_ids = models.JSONField(default=list, blank=True)
+    # Set while one worker is sending it.
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel_id", "purpose"],
+                name="discord_board_unique",
+            )
+        ]
+
+
+class DiscordFleetPing(models.Model):
+    """A fleet's start ping already claimed for a channel."""
+
+    fleet_id = models.BigIntegerField()
+    channel_id = models.BigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["fleet_id", "channel_id"],
+                name="discord_fleet_ping_unique",
+            )
+        ]
+
+
+class DiscordChannelExposure(models.Model):
+    """Someone who can read a corporation channel but shouldn't."""
+
+    class Reason(models.TextChoices):
+        NOT_LINKED = "not_linked", "Discord not linked"
+        NOT_ALLIANCE = "not_alliance", "Not an alliance member"
+
+    subscription = models.ForeignKey(
+        DiscordChannelSubscription,
+        on_delete=models.CASCADE,
+        related_name="exposures",
+    )
+    discord_id = models.BigIntegerField()
+    name = models.CharField(max_length=255, blank=True, default="")
+    reason = models.CharField(max_length=16, choices=Reason.choices)
+    flagged_at = models.DateTimeField(auto_now_add=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_notified_at = models.DateTimeField(null=True, blank=True)
