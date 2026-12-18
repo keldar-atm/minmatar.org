@@ -5,6 +5,8 @@ from __future__ import annotations
 from django.db.models import Q
 from django.utils import timezone
 
+from app.links import new_player_fleet_guide_url, upcoming_fleets_url
+from campaigns.services import discord_posts
 from campaigns.subscription_provider import (
     ally_receives,
     coordination_receives,
@@ -12,6 +14,7 @@ from campaigns.subscription_provider import (
 from discord.models import DiscordChannelSubscription as Subscription
 from discord.subscriptions.registry import register_provider
 from eveonline.helpers.characters import user_primary_character
+from fleets.helpers import schedule_message as lines_of
 from fleets.models import CAMPAIGN_FLEET_TYPES, EveFleet
 from fleets.signals import fleet_on_schedule_message
 from tribes.models import TribeGroupCorporationFollow
@@ -50,7 +53,105 @@ def _corporation_gets(registration, fleet) -> bool:
     return False
 
 
+SHARED_OWNERS = (
+    Subscription.Owner.ALLIANCE,
+    Subscription.Owner.CORPORATION,
+)
+
+
+def _one_campaign(registrations):
+    """The campaign every registration belongs or narrows to, else None."""
+    campaigns = {row.campaign for row in registrations}
+    return campaigns.pop() if len(campaigns) == 1 else None
+
+
+def _buttons(registrations) -> list[dict]:
+    campaign = _one_campaign(registrations)
+    campaign_only = campaign is not None and all(
+        row.owner not in SHARED_OWNERS for row in registrations
+    )
+    board = (
+        discord_posts.campaign_url(campaign, "fleets")
+        if campaign_only
+        else upcoming_fleets_url()
+    )
+    return [
+        {
+            "type": 1,
+            "components": [
+                {"type": 2, "style": 5, "label": label, "url": url}
+                for label, url in (
+                    ("View Fleet Board", board),
+                    ("New Player Instructions", new_player_fleet_guide_url()),
+                )
+            ],
+        }
+    ]
+
+
 class FleetProvider:
+    def entitled(self, registration, purpose) -> bool:
+        """Whether this registration may receive fleets at all right now."""
+        del purpose
+        owner = registration.owner
+        if owner == Subscription.Owner.ALLIANCE:
+            return True
+        if owner == Subscription.Owner.CORPORATION:
+            corporation = registration.corporation
+            return bool(corporation) and corporation.type in (
+                "alliance",
+                "associate",
+            )
+        if owner == Subscription.Owner.COORDINATION:
+            return coordination_receives(registration)
+        return ally_receives(registration, "fleets")
+
+    def frozen(self, registration) -> bool:
+        """A finished campaign keeps its own boards as they were."""
+        return (
+            registration.owner not in SHARED_OWNERS
+            and registration.campaign.status
+            not in discord_posts.POSTING_STATUSES
+        )
+
+    def render(self, items, registrations, home: bool) -> dict:
+        """One schedule: fleets by formup, then open tribe group fleets.
+        ``home`` is the alliance server, the only one with our emoji."""
+        by_location: dict[str, list[str]] = {}
+        tribe_fleets = []
+        for item in items:
+            fleet, shared = item.obj, item.subscription.owner in SHARED_OWNERS
+            if shared and fleet.host_group_id:
+                tribe_fleets.append(fleet)
+                continue
+            location = fleet.formup_location
+            name = location.location_name if location else "No Location"
+            write = lines_of.alliance_line if shared else lines_of.campaign_line
+            by_location.setdefault(name, []).append(write(fleet, home))
+
+        head = "## Fleet Schedule"
+        campaign = _one_campaign(registrations)
+        if campaign is not None:
+            head += f" · {campaign.name}"
+        head += "\n"
+
+        body = []
+        for name in sorted(
+            by_location, key=lambda name: (name == "No Location", name)
+        ):
+            body.append(f"\n**{name}**\n")
+            body.extend(by_location[name])
+        if not body:
+            body = [discord_posts.NO_FLEETS_LINE]
+        reserve = lines_of.tribe_section_reserve(tribe_fleets)
+        content = discord_posts.clip(body, head, reserve=reserve)
+        content += lines_of.tribe_fleets_section(content, tribe_fleets, home)
+        return {
+            "content": content,
+            "allowed_mentions": discord_posts.NO_MENTIONS,
+            "components": _buttons(registrations),
+        }
+
     def candidates(self, purpose, registrations):
         """Fleets still to form up, and the ones forming now. Private,
         standing and gang fleets are never scheduled."""

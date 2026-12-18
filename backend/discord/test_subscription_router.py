@@ -37,7 +37,9 @@ ASSOCIATES_ALLIANCE_ID = 99012009
 
 
 @override_settings(DISCORD_GUILD_ID=1)
-class ScheduleMatrixTestCase(TestCase):
+class SubscriptionSetup(TestCase):
+    """One channel per owner; no tests of its own."""
+
     def setUp(self):
         Subscription.objects.all().delete()
         self.guild = DiscordGuild.objects.create(guild_id=2, name="Server")
@@ -139,6 +141,9 @@ class ScheduleMatrixTestCase(TestCase):
             )
         }
 
+
+@override_settings(DISCORD_GUILD_ID=1)
+class ScheduleMatrixTestCase(SubscriptionSetup):
     # --- Table A ---------------------------------------------------------
 
     def test_alliance_fleet_on_the_schedule(self):

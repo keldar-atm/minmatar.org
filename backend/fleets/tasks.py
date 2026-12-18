@@ -6,7 +6,6 @@ from django.conf import settings
 from app.celery import app
 from app.links import (
     new_player_fleet_guide_url,
-    site_url,
     upcoming_fleets_url,
 )
 from discord.client import DiscordClient
@@ -18,23 +17,16 @@ from fleets.helpers.active_clones import (
 )
 from fleets.helpers.ally_fleets import on_schedule_without_audience
 from fleets.helpers.npsi_ingest import poll_npsi_sources
+from fleets.helpers.schedule_message import (
+    get_fleet_emoji,
+    tribe_fleets_section,
+)
 from fleets.models import CAMPAIGN_FLEET_TYPES, EveFleet, EveFleetInstance
-from tribes.helpers.publishing import group_page_path
 
 discord_client = DiscordClient()
 logger = logging.getLogger(__name__)
 
 FLEET_SCHEDULE_CHANNEL_ID = settings.DISCORD_FLEET_SCHEDULE_CHANNEL_ID
-
-
-def get_fleet_emoji(fleet_type):
-    """Get the emoji string in format <:name:id> for a fleet type"""
-    logger.info("Getting fleet emoji for %s", fleet_type)
-    if fleet_type in settings.DISCORD_FLEET_EMOJIS:
-        emoji = settings.DISCORD_FLEET_EMOJIS[fleet_type]
-        name, emoji_id = emoji["name"], emoji["id"]
-        return f"<:{name}:{emoji_id}>"
-    return ""
 
 
 @app.task(expires=30, exclusive=5 * 60)
@@ -164,59 +156,6 @@ def update_fleet_schedule():
 
     # Post new message
     discord_client.create_message(FLEET_SCHEDULE_CHANNEL_ID, payload=payload)
-
-
-DISCORD_MESSAGE_LIMIT = 2000
-TRIBE_FLEETS_HEADING = "### Tribe fleets\n"
-TRIBE_FLEETS_FOOTER = (
-    "-# Open to the alliance: message the FC or apply on the group's page."
-)
-
-
-def _tribe_fleet_line(fleet) -> str:
-    group = fleet.host_group
-    fc_name = (
-        fleet.fleet_commander.character_name if fleet.fleet_commander else ""
-    )
-    group_url = site_url(group_page_path(group))
-    when = fleet.start_time.strftime("%Y-%m-%d %H:%M")
-    line = (
-        f"- {get_fleet_emoji(fleet.type)} {when} EVE "
-        f"(<t:{int(fleet.start_time.timestamp())}>) {fc_name} · "
-        f"[{group.name}](<{group_url}>) ({group.tribe.name})"
-    )
-    title = fleet.objective or (fleet.doctrine.name if fleet.doctrine else "")
-    if title:
-        line += f" · {title}"
-    return line + "\n"
-
-
-def tribe_fleets_section(message: str, tribe_fleets: list) -> str:
-    """The "### Tribe fleets" part of the #schedule message.
-
-    Empty when no open group fleet asked to be on the schedule, so the
-    message is unchanged. Lines that would take the message past Discord's
-    2000 characters become one "…and N more" line.
-    """
-    if not tribe_fleets:
-        return ""
-    head = ("" if message.endswith("\n") else "\n") + "\n"
-    head += TRIBE_FLEETS_HEADING
-    budget = DISCORD_MESSAGE_LIMIT - len(message) - len(head)
-    budget -= len(TRIBE_FLEETS_FOOTER)
-    lines = [_tribe_fleet_line(fleet) for fleet in tribe_fleets]
-    shown = []
-    for index, line in enumerate(lines):
-        left = len(lines) - index - 1
-        more = f"…and {left} more\n" if left else ""
-        if len("".join(shown)) + len(line) + len(more) > budget:
-            break
-        shown.append(line)
-    hidden = len(lines) - len(shown)
-    body = "".join(shown)
-    if hidden:
-        body += f"…and {hidden} more\n"
-    return head + body + TRIBE_FLEETS_FOOTER
 
 
 def queue_fleet_schedule_refresh() -> None:

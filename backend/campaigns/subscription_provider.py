@@ -50,6 +50,43 @@ def ally_receives(registration, scope: str) -> bool:
 class TimerProvider:
     """Upcoming timers, for a campaign's own and linked servers only."""
 
+    def entitled(self, registration, purpose) -> bool:
+        del purpose
+        if registration.campaign is None:
+            return False
+        if registration.owner == Subscription.Owner.COORDINATION:
+            return coordination_receives(registration)
+        if registration.owner == Subscription.Owner.ALLY:
+            return ally_receives(registration, "timers")
+        return False
+
+    def frozen(self, registration) -> bool:
+        return (
+            registration.campaign is not None
+            and registration.campaign.status
+            not in discord_posts.POSTING_STATUSES
+        )
+
+    def render(self, items, registrations, home: bool) -> dict:
+        """The campaign timerboard; several campaigns on one channel follow
+        each other in one message."""
+        del items, home
+        campaigns = {row.campaign.pk: row.campaign for row in registrations}
+        boards = [
+            discord_posts.timerboard(campaigns[pk]) for pk in sorted(campaigns)
+        ]
+        if len(boards) == 1:
+            return boards[0]
+        bodies, foot = [], ""
+        for board in boards:
+            body, _, stamp = board["content"].rpartition("\n-# Updated")
+            bodies.append(body + "\n")
+            foot = f"-# Updated{stamp}"
+        return {
+            **boards[0],
+            "content": discord_posts.clip(bodies, "", foot),
+        }
+
     def candidates(self, purpose, registrations):
         del purpose
         found = {}
@@ -59,19 +96,11 @@ class TimerProvider:
         return sorted(found.values(), key=lambda timer: timer.timer)
 
     def matches(self, registration, timer, purpose) -> bool:
-        del purpose
-        campaign = registration.campaign
-        if campaign is None:
-            return False
-        if registration.owner == Subscription.Owner.COORDINATION:
-            allowed = coordination_receives(registration)
-        elif registration.owner == Subscription.Owner.ALLY:
-            allowed = ally_receives(registration, "timers")
-        else:
-            return False
-        return allowed and any(
+        return self.entitled(registration, purpose) and any(
             timer.pk == other.pk
-            for other, _ in discord_posts.upcoming_timers(campaign)
+            for other, _ in discord_posts.upcoming_timers(
+                registration.campaign
+            )
         )
 
 

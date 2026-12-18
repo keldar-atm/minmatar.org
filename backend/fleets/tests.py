@@ -232,7 +232,7 @@ class FleetEmojiTestCase(SimpleTestCase):
         for key in keys:
             self.assertIn(key, fleet_types)
 
-    @patch("fleets.tasks.settings")
+    @patch("fleets.helpers.schedule_message.settings")
     def test_non_strategic_fleet_gets_its_emoji(self, settings_mock):
         settings_mock.DISCORD_FLEET_EMOJIS = {
             "non_strategic": {"name": "non_strategic", "id": 123},
@@ -1457,7 +1457,7 @@ class FleetTaskTests(TestCase):
     """Tests of the Fleet background tasks."""
 
     @factory.django.mute_signals(signals.pre_save, signals.post_save)
-    @patch("fleets.tasks.settings")
+    @patch("fleets.helpers.schedule_message.settings")
     def test_update_fleet_schedule_task(self, settings_mock):
         setup_fleet_reference_data()
         make_test_fleet(

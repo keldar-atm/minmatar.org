@@ -124,10 +124,12 @@ def _when(at) -> str:
     return f"{at.strftime('%Y-%m-%d %H:%M')} EVE (<t:{stamp}:R>)"
 
 
-def _clip(lines: list[str], head: str, foot: str = "") -> str:
+def clip(
+    lines: list[str], head: str, foot: str = "", reserve: int = 0
+) -> str:
     """``head`` and as many lines as fit in one Discord message, then an
     "…and N more" line."""
-    budget = DISCORD_MESSAGE_LIMIT - len(head) - len(foot) - 1
+    budget = DISCORD_MESSAGE_LIMIT - len(head) - len(foot) - reserve - 1
     shown = []
     used = 0
     for index, line in enumerate(lines):
@@ -405,7 +407,7 @@ def timerboard(campaign: Campaign) -> dict:
         lines = ["No upcoming timers.\n"]
     stamp = int(timezone.now().timestamp())
     return {
-        "content": _clip(lines, head, f"-# Updated <t:{stamp}:R>"),
+        "content": clip(lines, head, f"-# Updated <t:{stamp}:R>"),
         "allowed_mentions": NO_MENTIONS,
         "components": _button("Open timers", campaign_url(campaign, "timers")),
     }
@@ -474,7 +476,7 @@ def schedule(campaign: Campaign) -> dict:
     if not lines:
         lines = [NO_FLEETS_LINE]
     return {
-        "content": _clip(lines, f"## Fleet Schedule · {campaign.name}\n"),
+        "content": clip(lines, f"## Fleet Schedule · {campaign.name}\n"),
         "allowed_mentions": NO_MENTIONS,
         "components": [
             {
