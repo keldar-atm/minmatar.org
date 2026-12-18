@@ -54,3 +54,31 @@ def reconnect_discord_group_signals() -> None:
         sender=User.groups.through,
         dispatch_uid="user_group_changed",
     )
+
+
+def alliance_schedule_content(channel_id: int = 12345) -> str:
+    """The alliance #schedule message as it would be posted now."""
+    # pylint: disable=import-outside-toplevel
+    from discord.models import (
+        DiscordChannel,
+        DiscordChannelSubscription,
+        DiscordGuild,
+    )
+    from discord.subscriptions.render import render
+
+    guild, _ = DiscordGuild.objects.get_or_create(
+        guild_id=1, defaults={"name": "Alliance"}
+    )
+    channel, _ = DiscordChannel.objects.get_or_create(
+        channel_id=channel_id,
+        defaults={"guild": guild, "name": "schedule", "channel_type": "text"},
+    )
+    DiscordChannelSubscription.objects.get_or_create(
+        key=f"{channel.pk}:schedule:alliance::::",
+        defaults={
+            "channel": channel,
+            "purpose": "schedule",
+            "owner": "alliance",
+        },
+    )
+    return render(channel_id, "schedule")["content"]

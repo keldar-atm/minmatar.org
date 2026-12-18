@@ -4,29 +4,20 @@ from django.utils import timezone
 from django.conf import settings
 
 from app.celery import app
-from app.links import (
-    new_player_fleet_guide_url,
-    upcoming_fleets_url,
-)
 from discord.client import DiscordClient
+from discord.models import DiscordChannelSubscription
 from discord.outbox import on_commit_enqueue
+from discord.subscriptions import boards
 from fleets.helpers.active_clones import (
     POLL_SPREAD_SECONDS,
     members_to_poll,
     poll_fleet_member_implants as poll_member_implants_impl,
 )
-from fleets.helpers.ally_fleets import on_schedule_without_audience
 from fleets.helpers.npsi_ingest import poll_npsi_sources
-from fleets.helpers.schedule_message import (
-    get_fleet_emoji,
-    tribe_fleets_section,
-)
-from fleets.models import CAMPAIGN_FLEET_TYPES, EveFleet, EveFleetInstance
+from fleets.models import EveFleet, EveFleetInstance
 
 discord_client = DiscordClient()
 logger = logging.getLogger(__name__)
-
-FLEET_SCHEDULE_CHANNEL_ID = settings.DISCORD_FLEET_SCHEDULE_CHANNEL_ID
 
 
 @app.task(expires=30, exclusive=5 * 60)
@@ -58,111 +49,17 @@ SCHEDULE_REFRESH_DELAY_SECONDS = 2
 
 @app.task()
 def update_fleet_schedule():
+    """Refresh every fleet schedule message (``discord.subscriptions``).
+
+    Kept under this name: callers and the previous release queue it.
     """
-    Updates fleet schedule message to display all upcoming fleets
-    Message format: <fleet type> | <eve time> | <local discord timestamp> | <fleet commander name>
-    """
-    fleets = (
-        EveFleet.objects.filter(start_time__gte=timezone.now())
-        .exclude(status="cancelled")
-        # A standing fleet is always up and a gang forms on the spot;
-        # neither belongs on a schedule of upcoming fleets.
-        .exclude(type__in=CAMPAIGN_FLEET_TYPES)
-        # Private fleets are never scheduled, even once declassified.
-        .exclude(invite_only=True)
-        .order_by("start_time")
-        .select_related(
-            "location",
-            "audience",
-            "created_by",
-            "host_group__tribe",
-            "campaign__ally_fleet_audience",
-        )
-    )
-
-    # Group fleets by location
-    fleets_by_location = {}
-    tribe_fleets = []
-    for fleet in fleets:
-        if fleet.host_group_id:
-            if fleet.open_to_alliance and fleet.on_schedule:
-                tribe_fleets.append(fleet)
-            continue
-        audience = fleet.effective_audience
-        if (
-            audience.add_to_schedule
-            if audience
-            else on_schedule_without_audience(fleet)
-        ):
-            location_name = (
-                fleet.formup_location.location_name
-                if fleet.formup_location
-                else "No Location"
-            )
-            if location_name not in fleets_by_location:
-                fleets_by_location[location_name] = []
-            fleets_by_location[location_name].append(fleet)
-
-    message = "## Fleet Schedule\n"
-
-    if not fleets_by_location:
-        message += "- No upcoming fleets, go touch grass you nerd"
-    else:
-        # Sort locations alphabetically
-        for location_name in sorted(fleets_by_location.keys()):
-            message += f"\n**{location_name}**\n"
-            for fleet in fleets_by_location[location_name]:
-                fleet_emoji = get_fleet_emoji(fleet.type)
-                fc_name = (
-                    fleet.fleet_commander.character_name
-                    if fleet.fleet_commander
-                    else ""
-                )
-                # pylint: disable=inconsistent-quotes
-                message += f"- {fleet_emoji} {fleet.start_time.strftime('%Y-%m-%d %H:%M')} EVE (<t:{int(fleet.start_time.timestamp())}>) {fc_name}\n"
-    message += tribe_fleets_section(message, tribe_fleets)
-    payload = {
-        "content": message,
-        "components": [
-            {
-                "type": 1,
-                "components": [
-                    {
-                        "style": 5,
-                        "label": "View Fleet Board",
-                        "url": upcoming_fleets_url(),
-                        "disabled": False,
-                        "type": 2,
-                    },
-                    {
-                        "style": 5,
-                        "label": "New Player Instructions",
-                        "url": new_player_fleet_guide_url(),
-                        "disabled": False,
-                        "type": 2,
-                    },
-                ],
-            }
-        ],
-    }
-
-    # Delete all messages in the channel
-    messages = discord_client.get_messages(FLEET_SCHEDULE_CHANNEL_ID)
-    for msg in messages:
-        try:
-            discord_client.delete_message(FLEET_SCHEDULE_CHANNEL_ID, msg["id"])
-        except Exception as e:
-            logger.warning("Failed to delete message %s: %s", msg["id"], e)
-
-    # Post new message
-    discord_client.create_message(FLEET_SCHEDULE_CHANNEL_ID, payload=payload)
+    boards.queue_boards((DiscordChannelSubscription.Purpose.SCHEDULE,))
 
 
 def queue_fleet_schedule_refresh() -> None:
     """Refresh the Discord schedule message from a worker, after commit.
 
-    The refresh deletes and re-posts the channel's messages, so it must not
-    run inside a web request. One queued refresh covers every save made
+    Discord is never called inside a web request. One queued refresh covers every save made
     before it starts: AppTask drops duplicates while one is waiting and
     unlocks when a worker starts it, so a save during a run queues another.
     """

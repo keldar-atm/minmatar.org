@@ -48,7 +48,7 @@ def _day_heading(day: date, today: date) -> str:
 
 def _line(fleet: EveFleet) -> str:
     # pylint: disable-next=import-outside-toplevel
-    from fleets.tasks import get_fleet_emoji
+    from fleets.helpers.schedule_message import get_fleet_emoji
 
     start = fleet.start_time.astimezone(timezone.utc)
     emoji = get_fleet_emoji(fleet.type)

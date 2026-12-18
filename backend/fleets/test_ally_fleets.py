@@ -5,6 +5,7 @@ pings, lists, invites, auto-cancel, metrics and SRP
 from datetime import timedelta
 from unittest.mock import patch
 
+from discord.testing import alliance_schedule_content
 from django.contrib.auth.models import Permission
 from django.db.models import signals
 from django.test import Client, override_settings
@@ -31,7 +32,6 @@ from fleets.helpers.copy_fleet import copy_fleet
 from fleets.helpers.metrics import led_fleets
 from fleets.models import EveFleet, EveFleetAudience
 from fleets.signals import fleet_on_schedule_message
-from fleets.tasks import update_fleet_schedule
 from fleets.tests import setup_fleet_reference_data
 from srp.fleet_candidates import get_candidate_fleets_queryset
 from tribes.tests.publishing_fixtures import make_user
@@ -399,8 +399,6 @@ class AudienceTests(AllyFleetTestBase):
 
 
 @override_settings(DISCORD_FLEET_EMOJIS={})
-@patch("fleets.tasks.FLEET_SCHEDULE_CHANNEL_ID", 12345)
-@patch("fleets.tasks.discord_client")
 class AllianceScheduleTests(AllyFleetTestBase):
     """The alliance #schedule message lists allied fleets even when the
     campaign picked no alliance audience ("Campaign channels only")."""
@@ -410,33 +408,30 @@ class AllianceScheduleTests(AllyFleetTestBase):
         self.campaign.ally_fleet_audience = None
         self.campaign.save()
 
-    def schedule_content(self, discord_client) -> str:
-        discord_client.get_messages.return_value = []
-        discord_client.create_message.reset_mock()
-        update_fleet_schedule()
-        return discord_client.create_message.call_args[1]["payload"]["content"]
+    def schedule_content(self) -> str:
+        return alliance_schedule_content()
 
     @staticmethod
     def stamp(fleet) -> str:
         return f"<t:{int(fleet.start_time.timestamp())}>"
 
-    def test_listed_without_an_audience(self, discord_client):
+    def test_listed_without_an_audience(self):
         fleet = self.ally_fleet()
-        content = self.schedule_content(discord_client)
+        content = self.schedule_content()
         self.assertIn(self.stamp(fleet), content)
         self.assertIn("Ally FC", content)
         self.assertIn(f"**{fleet.location.location_name}**", content)
         self.assertTrue(fleet_on_schedule_message(fleet))
 
-    def test_listed_in_scheduled_and_paused_campaigns(self, discord_client):
+    def test_listed_in_scheduled_and_paused_campaigns(self):
         fleet = self.ally_fleet()
         for status in (CampaignStatus.SCHEDULED, CampaignStatus.PAUSED):
             self.campaign.status = status
             self.campaign.save()
-            content = self.schedule_content(discord_client)
+            content = self.schedule_content()
             self.assertIn(self.stamp(fleet), content, status)
 
-    def test_not_listed_once_the_campaign_is_over(self, discord_client):
+    def test_not_listed_once_the_campaign_is_over(self):
         fleet = self.ally_fleet()
         for status in (
             CampaignStatus.COMPLETED,
@@ -447,26 +442,26 @@ class AllianceScheduleTests(AllyFleetTestBase):
             self.campaign.save()
             fleet = EveFleet.objects.get(id=fleet.id)
             self.assertNotIn(
-                self.stamp(fleet), self.schedule_content(discord_client)
+                self.stamp(fleet), self.schedule_content()
             )
             self.assertFalse(fleet_on_schedule_message(fleet), status)
 
-    def test_not_listed_for_an_undisclosed_campaign(self, discord_client):
+    def test_not_listed_for_an_undisclosed_campaign(self):
         self.campaign.undisclosed = True
         self.campaign.save()
         fleet = self.ally_fleet()
         self.assertNotIn(
-            self.stamp(fleet), self.schedule_content(discord_client)
+            self.stamp(fleet), self.schedule_content()
         )
         self.assertFalse(fleet_on_schedule_message(fleet))
 
-    def test_cancelled_allied_fleet_not_listed(self, discord_client):
+    def test_cancelled_allied_fleet_not_listed(self):
         fleet = self.ally_fleet(status="cancelled")
         self.assertNotIn(
-            self.stamp(fleet), self.schedule_content(discord_client)
+            self.stamp(fleet), self.schedule_content()
         )
 
-    def test_picked_audience_still_decides(self, discord_client):
+    def test_picked_audience_still_decides(self):
         """A picked audience keeps deciding, as before: one that stays off
         the schedule keeps its fleets off it."""
         quiet = EveFleetAudience.objects.create(
@@ -476,15 +471,12 @@ class AllianceScheduleTests(AllyFleetTestBase):
         self.campaign.save()
         fleet = self.ally_fleet()
         self.assertNotIn(
-            self.stamp(fleet), self.schedule_content(discord_client)
+            self.stamp(fleet), self.schedule_content()
         )
         self.assertFalse(fleet_on_schedule_message(fleet))
 
     @patch("fleets.tasks.queue_fleet_schedule_refresh")
-    def test_campaign_changes_refresh_the_schedule(
-        self, refresh, discord_client
-    ):
-        del discord_client
+    def test_campaign_changes_refresh_the_schedule(self, refresh):
         self.ally_fleet()
         self.campaign.name = "Renamed"
         self.campaign.save()
@@ -499,19 +491,16 @@ class AllianceScheduleTests(AllyFleetTestBase):
         refresh.assert_called_once()
 
     @patch("fleets.tasks.queue_fleet_schedule_refresh")
-    def test_campaign_change_without_allied_fleets_is_quiet(
-        self, refresh, discord_client
-    ):
-        del discord_client
+    def test_campaign_change_without_allied_fleets_is_quiet(self, refresh):
         self.campaign.undisclosed = True
         self.campaign.save()
         refresh.assert_not_called()
 
-    def test_listed_once_with_an_audience(self, discord_client):
+    def test_listed_once_with_an_audience(self):
         self.campaign.ally_fleet_audience = self.audience
         self.campaign.save()
         fleet = self.ally_fleet()
-        content = self.schedule_content(discord_client)
+        content = self.schedule_content()
         self.assertEqual(content.count(self.stamp(fleet)), 1)
 
 

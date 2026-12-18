@@ -5,6 +5,7 @@ answers, ship targets, the thread start ping and declassifying
 from datetime import timedelta
 from unittest.mock import patch
 
+from discord.testing import alliance_schedule_content
 from django.contrib.auth.models import Permission
 from django.db.models import signals
 from django.test import Client
@@ -39,7 +40,6 @@ from fleets.tasks import (
     post_private_fleet_start_ping,
     send_fleet_invite_reminders,
     send_fleet_invite_wave,
-    update_fleet_schedule,
 )
 from fleets.tests import setup_fleet_reference_data
 from tribes.tests.publishing_fixtures import (
@@ -254,9 +254,7 @@ class VisibilityTests(PrivateFleetTestBase):
             EveFleet.objects.filter(alliance_fleets_q(), id=fleet.id).exists()
         )
 
-        with patch("fleets.tasks.discord_client") as client:
-            update_fleet_schedule()
-        message = str(client.update_message.call_args)
+        message = alliance_schedule_content()
         self.assertNotIn("Strategic", message)
 
     def test_declassified_fleet_is_public(self):

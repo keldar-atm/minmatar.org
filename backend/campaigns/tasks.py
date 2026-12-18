@@ -545,31 +545,37 @@ def campaign_health() -> dict:
 
 @app.task(expires=10 * 60)
 def refresh_campaign_board(campaign_id: int, kind: str) -> int:
-    """Edit one campaign's timerboard or fleet schedule messages in Discord
-    (``services.discord_posts``). Unchanged boards are left alone."""
-    # pylint: disable-next=import-outside-toplevel
+    """Mirror one campaign's channels, then refresh that kind of board
+    (``discord.subscriptions.boards``)."""
+    # pylint: disable=import-outside-toplevel
     from campaigns.services import discord_posts
+    from campaigns.services.discord_mirror import mirror_campaign
+    from discord.subscriptions import boards
 
     campaign = Campaign.objects.filter(id=campaign_id).first()
-    if campaign is None or kind not in discord_posts.BUILDERS:
+    if campaign is None or kind not in discord_posts.BOARD_PURPOSES:
         return 0
-    return discord_posts.refresh_board(campaign, kind)
+    mirror_campaign(campaign)
+    boards.queue_boards((discord_posts.BOARD_PURPOSES[kind],))
+    return 1
 
 
 @app.task(expires=15 * 60)
 def refresh_campaign_boards() -> int:
-    """Keep every campaign board current as timers and fleets pass."""
-    # pylint: disable-next=import-outside-toplevel
+    """Every 15 minutes: mirror unfinished campaigns' channels, then refresh
+    every board, so fleets and timers that have passed drop off."""
+    # pylint: disable=import-outside-toplevel
     from campaigns.services import discord_posts
+    from campaigns.services.discord_mirror import mirror_campaign
+    from discord.subscriptions import boards
 
-    changed = 0
-    for campaign in Campaign.objects.filter(
+    campaigns = Campaign.objects.filter(
         status__in=discord_posts.POSTING_STATUSES
-    ):
-        for kind in discord_posts.BUILDERS:
-            if discord_posts.has_board(campaign, kind):
-                changed += discord_posts.refresh_board(campaign, kind)
-    return changed
+    )
+    for campaign in campaigns:
+        mirror_campaign(campaign)
+    boards.queue_boards(boards.BOARD_PURPOSES)
+    return len(campaigns)
 
 
 @app.task(expires=10 * 60, exclusive=10 * 60)

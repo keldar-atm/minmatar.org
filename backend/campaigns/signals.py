@@ -228,7 +228,7 @@ def role_member_removed(sender, instance: CampaignRoleMember, **kwargs):
 def remember_schedule_fields(sender, instance: Campaign, **kwargs):
     instance.schedule_fields_before = (
         Campaign.objects.filter(pk=instance.pk)
-        .values_list("status", "undisclosed")
+        .values_list("status", "undisclosed", "coordinator_scopes")
         .first()
         if instance.pk
         else None
@@ -246,9 +246,11 @@ def campaign_alliance_schedule(sender, instance: Campaign, created, **kwargs):
     before = getattr(instance, "schedule_fields_before", None)
     if created or before is None:
         return
-    if tuple(before) == (instance.status, instance.undisclosed):
+    after = (instance.status, instance.undisclosed, instance.coordinator_scopes)
+    if tuple(before) == after:
         return
-    if instance.ally_fleet_audience_id is not None:
+    discord_posts.queue_all_board_refreshes(instance.id)
+    if before[:2] == after[:2] or instance.ally_fleet_audience_id is not None:
         return
     if not EveFleet.objects.filter(
         campaign=instance, ally_fleet=True, start_time__gte=timezone.now()

@@ -4,6 +4,9 @@ relays to coordinators' servers, and the coordinator invite DM."""
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from discord.models import DiscordBoard
+from discord.subscriptions import boards
+from discord.subscriptions.render import render
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -11,13 +14,13 @@ from requests import HTTPError, Response
 
 from campaigns.models import (
     CampaignCoordinator,
-    CampaignDiscordBoard,
     CampaignDiscordLink,
     CampaignKind,
     CampaignParty,
     CampaignStatus,
     PartySide,
 )
+from campaigns.services.discord_mirror import mirror_campaign
 from campaigns.services import coordinators, discord_posts
 from campaigns.services import structures as structure_service
 from campaigns.tests.helpers import make_campaign
@@ -298,14 +301,22 @@ class BoardTestCase(TestCase):
         self.assertNotIn("Old timer", content)
         self.assertNotIn("Enemy timers", content)
 
+    def _refresh(self):
+        mirror_campaign(self.campaign)
+        boards.refresh_board(OURS_TIMERS, "timerboard", client=self.client)
+
+    def _schedule(self):
+        mirror_campaign(self.campaign)
+        return render(OURS_SCHEDULE, "schedule")["content"]
+
     def test_board_posts_once_then_edits_only_on_change(self):
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.client.create_message.assert_called_once()
-        board = CampaignDiscordBoard.objects.get(kind="timers")
+        board = DiscordBoard.objects.get(purpose="timerboard")
         self.assertEqual(board.message_id, 900)
 
         self.client.reset_mock()
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.client.update_message.assert_not_called()
         self.client.create_message.assert_not_called()
 
@@ -317,12 +328,12 @@ class BoardTestCase(TestCase):
             system_name="Kamela",
             campaign=self.campaign,
         )
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.client.update_message.assert_called_once()
         self.assertEqual(self.client.update_message.call_args.args[1], 900)
 
     def test_deleted_board_message_is_posted_again(self):
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         EveStructureTimer.objects.create(
             name="New timer",
             type="astrahus",
@@ -337,18 +348,18 @@ class BoardTestCase(TestCase):
         self.client.create_message.return_value.json.return_value = {
             "id": "901"
         }
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.assertEqual(
-            CampaignDiscordBoard.objects.get(kind="timers").message_id, 901
+            DiscordBoard.objects.get(purpose="timerboard").message_id, 901
         )
 
     def test_unpicked_channel_loses_its_board(self):
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.campaign.coordination_timers_channel_id = None
         self.campaign.save(update_fields=["coordination_timers_channel_id"])
-        discord_posts.refresh_board(self.campaign, "timers", self.client)
+        self._refresh()
         self.client.delete_message.assert_called_once_with(OURS_TIMERS, 900)
-        self.assertFalse(CampaignDiscordBoard.objects.exists())
+        self.assertFalse(DiscordBoard.objects.exists())
 
     def test_schedule_lists_campaign_formups_only(self):
         start = timezone.now() + timedelta(hours=4)
@@ -379,7 +390,7 @@ class BoardTestCase(TestCase):
             EveFleet.objects.create(
                 type="strategic", start_time=start, objective="Not ours"
             )
-        content = discord_posts.schedule(self.campaign)["content"]
+        content = self._schedule()
         self.assertTrue(content.startswith("## Fleet Schedule · Test Push"))
         self.assertIn("Hit the fort", content)
         self.assertIn(f"(<t:{int(start.timestamp())}>)", content)
@@ -388,7 +399,7 @@ class BoardTestCase(TestCase):
             self.assertNotIn(hidden, content)
 
     def test_empty_schedule_says_so(self):
-        content = discord_posts.schedule(self.campaign)["content"]
+        content = self._schedule()
         self.assertIn("No upcoming fleets", content)
 
     def test_long_board_fits_one_message(self):
