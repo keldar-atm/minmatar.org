@@ -7,3 +7,4 @@ class FleetsConfig(AppConfig):
 
     def ready(self):
         import fleets.signals  # pylint: disable=unused-import, import-outside-toplevel
+        import fleets.subscription_provider  # pylint: disable=unused-import, import-outside-toplevel

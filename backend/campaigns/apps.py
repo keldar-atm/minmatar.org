@@ -8,3 +8,4 @@ class CampaignsConfig(AppConfig):
 
     def ready(self):
         import campaigns.signals  # noqa: F401  # pylint: disable=unused-import, import-outside-toplevel
+        import campaigns.subscription_provider  # noqa: F401  # pylint: disable=unused-import, import-outside-toplevel
