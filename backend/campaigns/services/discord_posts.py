@@ -485,42 +485,61 @@ def fleet_ping(fleet, relay: bool) -> dict:
 # --- Sending -------------------------------------------------------------
 
 
-def _queue(destination: Destination, payload: dict, context: str) -> None:
+def intel_channels(campaign: Campaign, topic: str) -> list[int]:
+    """Registered intel channels that may hear about ``topic``
+    (``structures`` or ``timers``), the campaign's own server first."""
+    # pylint: disable=import-outside-toplevel
+    from campaigns.subscription_provider import (
+        ally_receives,
+        coordination_receives,
+    )
+    from discord.subscriptions.pings import unpaused
+
+    channels = []
+    for row in unpaused("intel", campaign=campaign):
+        if row.owner == "campaign_coordination":
+            allowed = coordination_receives(row)
+        else:
+            allowed = ally_receives(row, topic)
+        if allowed and row.channel.channel_id not in channels:
+            channels.append(row.channel.channel_id)
+    return channels
+
+
+def _queue(channel_id: int, payload: dict, context: str) -> None:
     # pylint: disable-next=import-outside-toplevel
     from discord.outbox import queue_channel_message
 
-    queue_channel_message(
-        destination.channel_id, payload=payload, context=context
-    )
+    queue_channel_message(channel_id, payload=payload, context=context)
 
 
 def announce_structure(structure: CampaignStructure) -> None:
-    for destination in destinations(structure.campaign, INTEL, "structures"):
+    for channel_id in intel_channels(structure.campaign, "structures"):
         _queue(
-            destination,
+            channel_id,
             structure_intel(structure),
             f"campaign {structure.campaign_id} structure {structure.id}",
         )
 
 
 def announce_timer(campaign: Campaign, timer) -> None:
-    for destination in destinations(campaign, INTEL, "timers"):
+    for channel_id in intel_channels(campaign, "timers"):
         _queue(
-            destination,
+            channel_id,
             timer_intel(campaign, timer),
             f"campaign {campaign.id} timer {timer.id}",
         )
 
 
 def announce_fleet(fleet) -> None:
+    """Ping the campaign's own and linked servers for a fleet that started
+    forming. Channels the start ping already reached are skipped."""
+    # pylint: disable-next=import-outside-toplevel
+    from fleets.helpers.fleet_pings import send_fleet_pings
+
     if fleet.campaign_id is None or fleet.invite_only:
         return
-    for destination in destinations(fleet.campaign, FLEETS):
-        _queue(
-            destination,
-            fleet_ping(fleet, destination.relay),
-            f"campaign {fleet.campaign_id} fleet {fleet.id} ping",
-        )
+    send_fleet_pings(fleet, shared=False)
 
 
 BOARD_PURPOSES = {TIMERS: "timerboard", SCHEDULE: "schedule"}

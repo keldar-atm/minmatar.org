@@ -104,13 +104,15 @@ def send_group_post(
     queue=None,
     to_group: bool = True,
     to_follows: bool = True,
+    claim=None,
 ) -> int:
     """Queue the post for every destination after commit; how many.
 
     ``queue`` posts to the group's own channel (``queue_channel_message``
     by default); callers pass theirs so the group's post goes out exactly
     as it did before forwarding existed. ``to_group`` and ``to_follows``
-    are as for ``group_post_destinations``.
+    are as for ``group_post_destinations``. ``claim(channel_id)`` may
+    refuse a corporation channel that already has this post.
     """
     queue = queue or queue_channel_message
     # pylint: disable-next=import-outside-toplevel
@@ -123,7 +125,7 @@ def send_group_post(
         body = destination.apply(payload, kind)
         if destination.follow_id is None:
             queue(destination.channel_id, payload=body, context=context)
-        else:
+        elif claim is None or claim(destination.channel_id):
             on_commit_enqueue(
                 post_forwarded_fleet_message,
                 (destination.follow_id, body, context),

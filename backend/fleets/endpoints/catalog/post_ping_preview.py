@@ -10,6 +10,10 @@ from fleets.endpoints.schemas import (
     FleetPingPreviewResponse,
 )
 from fleets.helpers.ally_fleets import resolve_host_campaign
+from fleets.helpers.fleet_pings import (
+    has_registered_channel,
+    registered_corporations,
+)
 from fleets.helpers.fleet_location import resolve_scheduled_fleet_location
 from fleets.helpers.schedule_fleet import resolve_host_group
 from fleets.helpers.start_ping import build_start_ping
@@ -83,13 +87,15 @@ def _ally_fleet_preview(request, payload: FleetPingPreviewRequest):
     )
     audience = campaign.ally_fleet_audience
     channel = audience.discord_channel_id if audience else None
+    # The fleet as it would be saved, to ask who its ping reaches.
+    fleet = EveFleet(
+        type=fleet_type, campaign=campaign, created_by=request.user
+    )
     return FleetPingPreviewResponse(
         channel_name=audience.discord_channel_name if channel else None,
-        has_channel=bool(
-            channel
-            or discord_posts.destinations(campaign, discord_posts.FLEETS)
-        ),
+        has_channel=bool(channel) or has_registered_channel(fleet),
         payload=ping,
+        also_posted_to=sorted(registered_corporations(fleet)),
     )
 
 
@@ -134,7 +140,14 @@ def post_ping_preview(request, payload: FleetPingPreviewRequest):
         return 400, ErrorResponse.new("Pick an audience or a tribe group")
 
     channel_name = ping.channel_name
-    also_posted_to = []
+    also_posted_to = set()
+    fleet = EveFleet(
+        type=fleet_type,
+        audience=audience,
+        host_group=host_group,
+        open_to_alliance=payload.open_to_alliance,
+        created_by=request.user,
+    )
     if host_group is not None and ping.channel_id:
         # pylint: disable=import-outside-toplevel
         from tribes.helpers.discord_channels import channel_name as lookup
@@ -145,13 +158,15 @@ def post_ping_preview(request, payload: FleetPingPreviewRequest):
         channel_name = lookup(ping.channel_id)
         # Only a fleet open to the alliance reaches corporation channels.
         if payload.open_to_alliance:
-            also_posted_to = sorted(
+            also_posted_to = {
                 follow.corporation.name
                 for follow in forwarding_follows(host_group)
-            )
+            }
+    also_posted_to |= registered_corporations(fleet)
     return FleetPingPreviewResponse(
         channel_name=channel_name if ping.channel_id else None,
-        has_channel=ping.channel_id is not None,
+        has_channel=ping.channel_id is not None
+        or has_registered_channel(fleet),
         payload=ping.payload,
-        also_posted_to=also_posted_to,
+        also_posted_to=sorted(also_posted_to),
     )

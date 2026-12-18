@@ -106,6 +106,49 @@ class FleetProvider:
             return coordination_receives(registration)
         return ally_receives(registration, "fleets")
 
+    def _pings(self, registration, fleet) -> bool:
+        """Whether this fleet's start ping belongs on the registration."""
+        if not self.entitled(registration, Subscription.Purpose.FLEET_PINGS):
+            return False
+        owner = registration.owner
+        if owner not in SHARED_OWNERS:
+            if fleet.campaign_id != registration.campaign_id:
+                return False
+            return not (
+                owner == Subscription.Owner.ALLY
+                and fleet.host_group_id
+                and not fleet.open_to_alliance
+            )
+        if (
+            registration.campaign_id
+            and fleet.campaign_id != registration.campaign_id
+        ) or (
+            registration.tribe_group_id
+            and fleet.host_group_id != registration.tribe_group_id
+        ):
+            return False
+        corporation = registration.corporation
+        if (
+            owner == Subscription.Owner.CORPORATION
+            and registration.own_fleets_only
+            and not _runs(fleet, corporation)
+        ):
+            return False
+        if fleet.host_group_id:
+            # Only a follower hears a group fleet outside the group.
+            return (
+                owner == Subscription.Owner.CORPORATION
+                and fleet.open_to_alliance
+                and _follows(corporation, fleet.host_group_id)
+            )
+        if (
+            owner == Subscription.Owner.CORPORATION
+            and corporation.type != "alliance"
+        ):
+            return False
+        audience = fleet.effective_audience
+        return bool(audience and audience.discord_channel_id)
+
     def frozen(self, registration) -> bool:
         """A finished campaign keeps its own boards as they were."""
         return (
@@ -175,6 +218,8 @@ class FleetProvider:
         )
 
     def matches(self, registration, fleet, purpose) -> bool:
+        if purpose == Subscription.Purpose.FLEET_PINGS:
+            return self._pings(registration, fleet)
         del purpose
         owner = registration.owner
         narrowed = owner in (

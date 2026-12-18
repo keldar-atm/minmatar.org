@@ -34,6 +34,7 @@ from django.utils import timezone
 
 from campaigns.helpers import ensure_default_arc, fill_system_name_from_feed
 from campaigns.models import (
+    CampaignDiscordLink,
     Campaign,
     CampaignArea,
     CampaignRole,
@@ -41,6 +42,7 @@ from campaigns.models import (
     CampaignStructure,
     CampaignSystem,
 )
+from campaigns.services.discord_mirror import mirror_campaign
 from campaigns.services import coordinators, deployments, discord_posts, roles
 from campaigns.services import structures as structure_service
 from discord.models import DiscordUser
@@ -311,3 +313,55 @@ def campaign_deployment(sender, instance: Campaign, **kwargs):
 )
 def theater_changed(sender, instance, **kwargs):
     _sync_deployment_after_commit(instance.campaign_id)
+
+
+COORDINATION_CHANNEL_FIELDS = (
+    "coordination_guild_id",
+    *(f"coordination_{slot}_channel_id" for slot in discord_posts.SLOTS),
+)
+LINK_CHANNEL_FIELDS = (
+    "guild_id",
+    *(f"{slot}_channel_id" for slot in discord_posts.SLOTS),
+)
+
+
+def _channel_fields_changed(sender, instance, fields) -> None:
+    old = (
+        sender.objects.filter(pk=instance.pk).values_list(*fields).first()
+        if instance.pk
+        else None
+    )
+    new = tuple(getattr(instance, field) for field in fields)
+    instance.channels_changed = old != new
+
+
+@receiver(pre_save, sender=Campaign, dispatch_uid="campaigns_channels_before")
+def remember_campaign_channels(sender, instance, **kwargs):
+    _channel_fields_changed(sender, instance, COORDINATION_CHANNEL_FIELDS)
+
+
+@receiver(
+    pre_save,
+    sender=CampaignDiscordLink,
+    dispatch_uid="campaigns_link_channels_before",
+)
+def remember_link_channels(sender, instance, **kwargs):
+    _channel_fields_changed(sender, instance, LINK_CHANNEL_FIELDS)
+
+
+@receiver(post_save, sender=Campaign, dispatch_uid="campaigns_mirror")
+def mirror_campaign_channels(sender, instance, **kwargs):
+    """Pings and intel read the registrations, so a picked channel counts
+    at once."""
+    if getattr(instance, "channels_changed", False):
+        mirror_campaign(instance)
+
+
+@receiver(
+    post_save,
+    sender=CampaignDiscordLink,
+    dispatch_uid="campaigns_link_mirror",
+)
+def mirror_link_channels(sender, instance, **kwargs):
+    if getattr(instance, "channels_changed", False):
+        mirror_campaign(instance.campaign)
