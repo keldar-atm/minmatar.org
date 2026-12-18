@@ -429,6 +429,10 @@ class DiscordClient(DiscordBaseClient):
             json=payload,
         )
 
+    def get_bot_user(self) -> dict:
+        """The bot's own user, to tell its messages from other people's."""
+        return self.get(f"{BASE_URL}/users/@me")
+
     def get_messages(self, channel_id, limit=100):
         """Get messages from a discord channel"""
         return self.get(

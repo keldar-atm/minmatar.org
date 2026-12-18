@@ -241,3 +241,21 @@ def sync_discord_user(user_id: int):
         )
         discord.remove_user_role(discord_user.id, discord_role_id)
         discord_role.members.remove(discord_user)
+
+
+@app.task(ignore_result=True)
+def refresh_board(channel_id: int, purpose: str) -> None:
+    """Bring one channel's schedule or timerboard message up to date."""
+    # pylint: disable-next=import-outside-toplevel
+    from discord.subscriptions import boards
+
+    boards.refresh_board(channel_id, purpose)
+
+
+@app.task(expires=15 * 60)
+def refresh_all_boards() -> None:
+    """Keep every board current as timers and fleets pass."""
+    # pylint: disable-next=import-outside-toplevel
+    from discord.subscriptions import boards
+
+    boards.queue_boards(boards.BOARD_PURPOSES)

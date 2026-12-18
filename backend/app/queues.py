@@ -160,6 +160,8 @@ FAST_TASKS = frozenset(
         # A campaign's timerboard or fleet schedule message (one edit per
         # picked channel for one campaign, no fan-out)
         "campaigns.tasks.refresh_campaign_board",
+        # A channel's schedule or timerboard message (one edit, no fan-out)
+        "discord.tasks.refresh_board",
         "fleets.tasks.nudge_missing_signups",
         # A pilot joined a tribe and is waiting for the Discord role
         "tribes.tasks.sync_external_guild_for_membership",
