@@ -12,6 +12,17 @@ receive is worked out when something is sent, never stored.
 | `timerboard` | One message with a campaign's upcoming timers | board |
 | `structure_intel` | New structures of a campaign | one post each |
 | `timer_intel` | New timers of a campaign | one post each |
+| `capital_ping` | Capital kills near Amamake | one post each |
+| `amarr_fleet_ping` | Amarr fleets in the feed | one post each |
+| `lp_buyback`, `buyback` | Order threads | one forum |
+| `lp_conversion_alert` | The LP order digest | one channel |
+| `recruiter_alert` | Applicants with exit history | one channel |
+
+The last six are the alliance's own: no other owner and no filters. From
+`lp_buyback` down only one channel may have the event, so those rules' key is
+the event alone and picking another channel moves the rule
+(`SINGLE_CHANNEL_EVENTS`). Readers ask `backend/discord/forwarding/lookup.py`
+for the channel.
 
 ## Who owns a rule, and what it gets
 
@@ -31,10 +42,12 @@ post. Tribe group channels and corporation follows keep their own settings.
 ## Columns that are copied into rules
 
 Campaigns, their linked servers and fleet audiences still keep their channels
-in columns, and those are what people edit. Every save copies them into rules
+in columns, a Discord channel its `receive_*` switches, and those are what
+people edit. Every save copies them into rules
 (`backend/discord/forwarding/mirror.py`, called from
 `campaigns/services/forwarding_rules.py` and
-`fleets/helpers/audience_rules.py`). No coordination server id means our own
+`fleets/helpers/audience_rules.py`, and for the switches
+`backend/discord/forwarding/channel_switches.py`). No coordination server id means our own
 server. A queryset `update()` skips the signal, so save the instance; the
 15 minute beat also catches up any row that has a channel or a rule. The
 columns go once no release reads them.

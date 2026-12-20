@@ -13,6 +13,7 @@ from .models import (
     DiscordRole,
     DiscordUser,
 )
+from .forwarding.channel_switches import SWITCH_EVENTS
 from .forwarding.matching import Event, Owner
 
 
@@ -165,6 +166,10 @@ class AllianceRuleForm(forms.ModelForm):
         data = super().clean()
         if data.get("owner") != Owner.ALLIANCE:
             raise forms.ValidationError("Only alliance rules are edited here.")
+        if data.get("event") in SWITCH_EVENTS.values():
+            raise forms.ValidationError(
+                "Switch this on for the Discord channel instead."
+            )
         channel = data.get("channel")
         if channel and channel.guild.guild_id != settings.DISCORD_GUILD_ID:
             raise forms.ValidationError(

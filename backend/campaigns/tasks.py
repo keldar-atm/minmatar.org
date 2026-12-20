@@ -15,6 +15,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from app.celery import app
+from discord.forwarding import channel_switches
 from discord.forwarding.queue import (
     SCHEDULE,
     TIMERBOARD,
@@ -574,6 +575,7 @@ def refresh_campaign_boards() -> None:
 
     forwarding_rules.sync_all()
     audience_rules.sync_all()
+    channel_switches.sync_all()
     for event in BOARD_EVENTS.values():
         # One task per board: a busy one retries without stopping the rest.
         queue_boards(event)
