@@ -6,9 +6,11 @@ channels in ``discord.forwarding.mirror``.
 
 from __future__ import annotations
 
-from django.db.models import Q
-
-from discord.forwarding.matching import Event, Owner
+from discord.forwarding.matching import (
+    SINGLE_CHANNEL_EVENTS,
+    Event,
+    Owner,
+)
 from discord.models import DiscordChannel, DiscordChannelForwardingRule
 
 SWITCH_EVENTS = {
@@ -41,12 +43,26 @@ def sync_channel(channel: DiscordChannel) -> None:
 
 def sync_all() -> None:
     """Catch edits that skipped the save signal: the previous release during
-    a deploy or a rollback."""
-    switched = Q(
-        forwarding_rules__owner=Owner.ALLIANCE,
-        forwarding_rules__event__in=SWITCH_EVENTS.values(),
-    )
-    for switch in SWITCH_EVENTS:
-        switched |= Q(**{switch: True})
-    for channel in DiscordChannel.objects.filter(switched).distinct():
-        sync_channel(channel)
+    a deploy or a rollback.
+
+    Rules of switches now off go first. Then a switch gets its rule, unless
+    another channel already holds the only one: two channels can share a
+    switch after a queryset update(), and only a save says which was meant.
+    """
+    rules = DiscordChannelForwardingRule.objects.filter(owner=Owner.ALLIANCE)
+    for switch, event in SWITCH_EVENTS.items():
+        rules.filter(event=event, **{f"channel__{switch}": False}).delete()
+        single = event in SINGLE_CHANNEL_EVENTS
+        if single and rules.filter(event=event).exists():
+            continue
+        missing = (
+            DiscordChannel.objects.filter(**{switch: True}).exclude(
+                pk__in=rules.filter(event=event).values("channel_id"),
+            )
+            # The one in use first, as when they were copied.
+            .order_by("-guild__is_active", "name", "pk")
+        )
+        for channel in missing[:1] if single else missing:
+            DiscordChannelForwardingRule.register(
+                channel=channel, event=event, owner=Owner.ALLIANCE
+            )

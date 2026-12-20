@@ -96,6 +96,21 @@ class ChannelSwitchTest(TestCase):
         self.assertEqual(channel_for(Event.LP_BUYBACK), (2, 900))
         self.assertEqual(DiscordChannelForwardingRule.objects.count(), 1)
 
+    def test_the_catch_up_leaves_a_single_rule_where_it_works(self):
+        # Two channels can share a switch after an update(); the last by
+        # name is on a server the bot has left.
+        self._channel(1, receive_buyback=True)
+        gone = DiscordGuild.objects.create(
+            guild_id=901, name="Gone", is_active=False
+        )
+        other = self._channel(2)
+        DiscordChannel.objects.filter(pk=other.pk).update(
+            guild=gone, receive_buyback=True
+        )
+        channel_switches.sync_all()
+        channel_switches.sync_all()
+        self.assertEqual(channel_for(Event.BUYBACK), (1, 900))
+
     def test_a_campaigns_rules_on_the_channel_are_left_alone(self):
         channel = self._channel(1)
         rule = DiscordChannelForwardingRule.register(
