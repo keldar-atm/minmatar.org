@@ -1,8 +1,12 @@
 """The switches on a Discord channel are forwarding rules too (#3556)."""
 
+from unittest.mock import patch
+
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 
 from app.test import TestCase
+from campaigns.tasks import refresh_campaign_boards
 from campaigns.tests.helpers import make_campaign
 from discord.forwarding import channel_switches
 from discord.forwarding.lookup import channel_for, channel_ids_for
@@ -146,6 +150,35 @@ class ChannelSwitchTest(TestCase):
             channel=channel, event=Event.BUYBACK, owner=Owner.ALLIANCE
         )
         self.assertEqual(rule.key(), "buyback")
+        # Channel 2's switch already made the rule: another channel's
+        # rule for the same event is the same row to the database.
+        self.assertEqual(
+            DiscordChannelForwardingRule.objects.get(
+                event=Event.BUYBACK
+            ).rule_key,
+            "buyback",
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            rule.save()
+
+    def test_a_campaign_cannot_narrow_a_switch_rule(self):
+        rule = DiscordChannelForwardingRule(
+            channel=self._channel(4), event=Event.BUYBACK, owner=Owner.ALLIANCE
+        )
         with self.assertRaises(ValidationError):
             rule.campaign = make_campaign()
             rule.save()
+
+    def test_one_failing_sync_does_not_skip_the_switch_catch_up(self):
+        channel = self._channel(5)
+        DiscordChannel.objects.filter(pk=channel.pk).update(
+            receive_lp_buyback=True
+        )
+        with patch(
+            "campaigns.services.forwarding_rules.sync_all",
+            side_effect=RuntimeError("bad row"),
+        ), patch("campaigns.tasks.queue_boards") as queued:
+            refresh_campaign_boards()
+
+        self.assertEqual(channel_for(Event.LP_BUYBACK)[0], channel.channel_id)
+        queued.assert_called()

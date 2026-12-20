@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from discord.forwarding.matching import Owner
 from discord.models import DiscordChannelForwardingRule
 
 
@@ -9,7 +10,7 @@ def _rows(event: str):
     return (
         DiscordChannelForwardingRule.objects.filter(
             event=event,
-            owner="alliance",
+            owner=Owner.ALLIANCE,
             paused_at__isnull=True,
             channel__guild__is_active=True,
         )

@@ -225,6 +225,13 @@ class DiscordChannelForwardingRuleAdmin(admin.ModelAdmin):
     )
     readonly_fields = ("registered_by", "last_posted_at", "last_error")
 
+    def has_delete_permission(self, request, obj=None):
+        # The channel's switch is the setting, and the catch-up would
+        # only make the rule again.
+        if obj is not None and obj.event in SWITCH_EVENTS.values():
+            return False
+        return super().has_delete_permission(request, obj)
+
     def save_model(self, request, obj, form, change):
         obj.registered_by = obj.registered_by or request.user
         super().save_model(request, obj, form, change)
