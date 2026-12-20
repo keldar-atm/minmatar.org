@@ -66,7 +66,8 @@ EVENT_OWNERS = {
 # the coordination server also while it is being planned.
 RUNNING = ("scheduled", "active", "paused")
 PLANNING_OR_RUNNING = ("draft", *RUNNING)
-# Formed on the spot or always up: never listed, never pinged here.
+# Formed on the spot or always up: never on a schedule. They do ping when
+# they start.
 UNLISTED_KINDS = ("standing", "gang")
 OVER = ("cancelled", "complete")
 
@@ -117,6 +118,8 @@ class Rule:
 
 def lists(rule: Rule, fleet: FleetFacts, now: datetime) -> bool:
     """Whether the fleet has a line on the channel's schedule message."""
+    if fleet.kind in UNLISTED_KINDS:
+        return False
     if fleet.status != "active" and fleet.start_time < now:
         return False
     if not _may_post(rule, fleet):
@@ -149,7 +152,11 @@ def pings(rule: Rule, fleet: FleetFacts) -> bool:
     if rule.owner in CAMPAIGN_OWNERS:
         return _in_campaign(rule, fleet)
     if fleet.host_group_id is not None:
-        return _follows(rule, fleet)
+        # _may_post has checked that it is open to the alliance and in the
+        # campaign the rule names.
+        return _follows(rule, fleet) or (
+            rule.owner == Owner.ALLIANCE and rule.campaign_id is not None
+        )
     if rule.owner == Owner.ALLIANCE:
         return _alliance_pings(rule, fleet)
     return _alliance_clearance(rule) and fleet.audience_open_to_alliance
@@ -179,7 +186,7 @@ def _may_post(rule: Rule, fleet: FleetFacts) -> bool:
     """What every owner shares, then the rule's filters: all must match."""
     if not rule.active:
         return False
-    if fleet.invite_only or fleet.kind in UNLISTED_KINDS:
+    if fleet.invite_only:
         return False
     if fleet.status in OVER:
         return False
@@ -270,11 +277,13 @@ def rule_problem(
         and tribe_group_id is not None
     ):
         return "A tribe group's fleets ping the group's own channel."
-    if owner == Owner.ALLIANCE and campaign_id is None:
-        if event == Event.FLEET_PING and audience_id is None:
-            return "An alliance ping rule needs an audience or a campaign."
-        if event == Event.TIMERBOARD:
-            return "An alliance timerboard rule needs a campaign."
+    if (
+        owner == Owner.ALLIANCE
+        and event == Event.FLEET_PING
+        and campaign_id is None
+        and audience_id is None
+    ):
+        return "An alliance ping rule needs an audience or a campaign."
     return None
 
 
