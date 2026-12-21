@@ -162,8 +162,11 @@ class CopySwitchesMigrationTest(TransactionTestCase):
         apps = executor.loader.project_state(before).apps
         guilds = apps.get_model("discord", "DiscordGuild").objects
         channels = apps.get_model("discord", "DiscordChannel").objects
-        live = guilds.create(guild_id=1, name="Live")
-        gone = guilds.create(guild_id=2, name="Gone", is_active=False)
+        # Not 1: the tests' alliance server is guild 1.
+        live = guilds.create(guild_id=900_355_801, name="Live")
+        gone = guilds.create(
+            guild_id=900_355_802, name="Gone", is_active=False
+        )
         for channel_id, guild, flags in (
             (1, live, {"receive_capital_pings": True}),
             (2, live, {"receive_capital_pings": True}),
