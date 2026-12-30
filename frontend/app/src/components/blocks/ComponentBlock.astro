@@ -6,7 +6,7 @@ interface Props {
     padding_inline?:    string;
     width?:             'narrow' | 'normal' | 'thin';
     heavier?:           boolean;
-    /** `guide`: the flat bordered panel the ship guides use, with a display-font heading. */
+    /** `guide`: the flat bordered panel the ship guides use, with a heading-font heading. */
     variant?:           'default' | 'guide';
     [propName: string]: any;
 }
@@ -40,7 +40,7 @@ delete attributes.class
 </Wrapper>
 
 <style lang="scss">
-    // The panel look of the ship guides: a flat, bordered, translucent panel with display-font headings.
+    // The panel look of the ship guides: a flat, bordered, translucent panel with ruled headings.
     :global(.component-block--guide) {
         background: color-mix(in srgb, var(--component-background) var(--tint-heavy), transparent);
         border: 1px solid color-mix(in srgb, var(--border-color) var(--tint-heavy), transparent);

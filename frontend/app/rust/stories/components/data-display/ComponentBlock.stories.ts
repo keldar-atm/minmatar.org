@@ -13,7 +13,7 @@ export default {
                 component: [
                     'The standard bordered panel: a translucent card with the site\'s block padding. Wrap page sections in it instead of hand-rolling a border and background.',
                     '`width` caps the panel (`narrow` is the readable text width, `thin` is 650px, `normal` fills its parent). `heavier` swaps in the denser transparency class. `Card` is only the picture card with hover actions; do not use it for panels.',
-                    '`variant="guide"` is the flat bordered panel the ship guides use: its `h2` is a ruled, spaced display-font title and its `h3` a highlighted sub-title, both in `--guide-display-font` (the heading font when that token is unset). Headings use sizes from the type scale; a guide section is one panel per `h2`.',
+                    '`variant="guide"` is the flat bordered panel the ship guides use: its `h2` is a ruled, spaced heading-font title and its `h3` a highlighted sub-title, both in `--heading-font`. Headings use sizes from the type scale; a guide section is one panel per `h2`.',
                 ].join('\n\n'),
             },
         },
@@ -23,7 +23,7 @@ export default {
         padding_inline: { control: 'text', description: 'Inline padding; defaults to `--space-l-xl`.' },
         width: select_control(['narrow', 'normal', 'thin'], 'Maximum width of the panel.'),
         heavier: { control: 'boolean', description: 'Use the heavier transparency effect (more opaque background).' },
-        variant: select_control(['default', 'guide'], '`guide`: the flat bordered panel with display-font headings used by the ship guides.'),
+        variant: select_control(['default', 'guide'], '`guide`: the flat bordered panel with ruled headings used by the ship guides.'),
     },
     args: {
         padding_block: 'var(--component-padding-block)',
