@@ -29,8 +29,14 @@ describe('Rust foundations', { timeout: 60_000 }, () => {
         const families = read_font_families()
         for (const family of families)
             expect(html, family.family).toContain(`data-family="${family.family}"`)
-        for (const expected of ['Norwester', 'Montserrat Variable', 'Qahiri', 'Orbitron', 'Source Sans 3', 'Lora'])
+        for (const expected of ['Norwester', 'Montserrat Variable', 'Qahiri', 'Source Sans 3', 'Lora'])
             expect(families.map((f) => f.family)).toContain(expected)
+    })
+
+    test('guides set their headings in the site heading font, not a second one', () => {
+        expect(read_font_families().map((f) => f.family)).not.toContain('Orbitron')
+        for (const { path, text } of app_sources())
+            expect(text, path).not.toMatch(/--guide-display-font|@fontsource\/orbitron/)
     })
 
     test('every fontsource package the app imports is imported by the preview', () => {

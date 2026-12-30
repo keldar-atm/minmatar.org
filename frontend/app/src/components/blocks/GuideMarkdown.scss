@@ -3,7 +3,7 @@
  * Pair with {@link wrapMarkdownSectionsInPanels}.
  */
 .guide-md {
-    --guide-md-display-font: var(--guide-display-font);
+    --guide-md-display-font: var(--heading-font);
     --guide-md-panel-padding-block: var(--component-padding-block);
     --guide-md-panel-padding-inline: var(--space-l-xl);
     display: flex;
